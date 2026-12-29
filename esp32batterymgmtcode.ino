@@ -4,6 +4,7 @@
 // Wi-Fi AP credentials live in credentials.h (git-ignored).
 // Copy credentials.example.h to credentials.h and set your own values.
 #include "credentials.h"
+#include "battery_math.h"
 const char* ssid = WIFI_SSID;
 const char* password = WIFI_PASSWORD;
 
@@ -147,9 +148,10 @@ void handleRoot() {
 
 void handleData() {
   float voltage = getSmoothedVoltage();
-  float percent = map(voltage * 100, minVolt * 100, maxVolt * 100, 0, 100);
-  percent = constrain(percent, 0, 100);
-  float distanceLeft = (percent / 100.0) * maxDistance;
+  // Percent in float. Arduino's map() is integer only, so the old expression truncated
+  // 4.2 * 100 to 419 and read 4.00 V as 84 % instead of 83.3 %.
+  float percent = battery::percentFromVoltage(voltage, minVolt, maxVolt);
+  float distanceLeft = battery::distanceFromPercent(percent, maxDistance);
 
   String json = "{";
   json += "\"percent\":" + String(percent, 1) + ",";
@@ -180,6 +182,8 @@ void handleMotor() {
 void handleSpeed() {
   if (server.hasArg("val")) {
     currentSpeed = constrain(server.arg("val").toInt(), 0, 255);
+    // A zero speed is a stop, not a motor left armed for the next speed change.
+    if (currentSpeed == 0) currentDir = MOTOR_STOPPED;
     applyMotorOutput();
     server.send(200, "text/plain", "Speed set");
   } else {
